@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from vrcn_host.contracts import Bus
 from vrcn_host.theme import Theme
-from vrcn_host.ui.widgets import Card, PageHeader, Pill, button, label
+from vrcn_host.ui.widgets import Card, PageHeader, Pill, button, label, short_id
 from vrcn_host.version import CONTRACTS_VERSION, HOST_VERSION
 
 
@@ -130,10 +130,18 @@ def launch_profile_text(profile: int, label: str = "") -> str:
     return f"Starts VRChat profile {profile}{who}" + (" - VRChat's default profile." if profile <= 0 else ".")
 
 
+# host 2.1.0 (owner: "real actions instead of links the sidebar already has"): the tiles DO something - they run a tray action of the package
+# ("tray", shown only when it exists and the rights allow it) or a host action ("host": the log folder, works in stage 1 too). Page links
+# (Monitor, Launch & Config, Logs) are gone: those are one click away in the sidebar. "Launch VRChat" and "Check for updates" stay where their
+# facts are (the VRChat and Program cards), so no action is on the page twice.
 QUICK_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
-    ("Monitor", "eye", "page", "monitor"), ("Launch", "launch", "page", "tools.launch"), ("Overlay", "overlay", "tray", "overlay.toggle"),
-    ("Logs", "log", "page", "tools.logs"),
+    ("Overlay", "overlay", "tray", "overlay.toggle"), ("Session panel", "panel-right", "tray", "panel.toggle"),
+    ("Pause recording", "pause", "tray", "recorder.pause"), ("Log folder", "folder", "host", "logs.folder"),
 )
+QUICK_TIPS: dict[str, str] = {
+    "overlay.toggle": "Show / hide the player list over VRChat.", "panel.toggle": "Show / hide the session panel over VRChat.",
+    "recorder.pause": "Pause or resume the recorder (nothing is read from VRChat's log while paused).", "logs.folder": "Open the folder with nebula.log.",
+}
 
 
 class SessionInfo:
@@ -206,14 +214,18 @@ class QuickAction(QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setFixedSize(92, 72)
+        from PySide6.QtWidgets import QSizePolicy
+
+        self.setMinimumWidth(104)
+        self.setFixedHeight(82)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)  # the tiles share the card's width evenly
         self.retint()
 
     def retint(self) -> None:
         from PySide6.QtCore import QSize
 
-        self.setIcon(Theme.current().qicon(self.icon_name, "text"))
-        self.setIconSize(QSize(22, 22))
+        self.setIcon(Theme.current().qicon(self.icon_name, "accent_text" if self.property("tone") == "primary" else "text"))
+        self.setIconSize(QSize(24, 24))
 
 
 class StatusPage(QWidget):
@@ -252,43 +264,41 @@ class StatusPage(QWidget):
         grid.setColumnStretch(1, 2)
         lay.addLayout(grid)
 
-        self.card_device = Card("This PC")
-        self.device_id = self.card_device.add_row("Device", "-", "mono")[1]
-        self.server = self.card_device.add_row("Bot", "-", "mono")[1]
-        row = QHBoxLayout()
-        row.addWidget(label("State", "muted"))
-        row.addStretch(1)
+        self.card_device = Card("This PC", icon="monitor")
+        self.device_id = self.card_device.add_info("Device", "-", "registry", "mono", copy=True)
+        self.server = self.card_device.add_info("Bot", "-", "link", "mono", copy=True)
+        state_row = self.card_device.add_info("State", "", "shield")
+        state_row.value.hide()
         self.bot_pill = Pill("-", "plain")
-        row.addWidget(self.bot_pill)
-        self.card_device.body.addLayout(row)
-        self.me = self.card_device.add_row("Linked to", "-")[1]
-        self.btn_login = button("Log in with Discord", "primary", self._login)
+        state_row.add_widget(self.bot_pill)
+        self.me = self.card_device.add_info("Linked to", "-", "user")
+        self.btn_login = button("Log in with Discord", "primary", self._login, icon="discord")
         self.btn_login.setToolTip("Opens the browser: the Discord login proves who sits at this PC. The DEV owner then approves it in the dashboard.")
         self.card_device.add(self.btn_login)
+        self.card_device.body.addStretch(1)
         grid.addWidget(self.card_device, 0, 0)
 
-        self.card_update = Card("Program")
-        self.card_update.add_row("Installed", HOST_VERSION)
-        self.latest = self.card_update.add_row("Newest", "-")[1]
-        self.update_text = self.card_update.add_row("Update", "-")[1]
+        self.card_update = Card("Program", icon="package")
+        self.card_update.add_info("Installed", HOST_VERSION, "download")
+        self.latest = self.card_update.add_info("Newest", "-", "star")
+        self.update_text = self.card_update.add_info("Update", "-", "update")
+        self.card_update.body.addStretch(1)
         self.btn_check = button("Check for updates", "secondary", self._check, icon="refresh")
         self.card_update.add(self.btn_check)
         grid.addWidget(self.card_update, 0, 1)
 
-        self.card_vrc = Card("VRChat")
-        vh = self.card_vrc.header
+        self.card_vrc = Card("VRChat", icon="globe")
         self.vrc_pill = Pill("not running", "plain")
-        if vh is not None:
-            self.card_vrc.body.removeWidget(vh)
-            top = QHBoxLayout()
-            top.addWidget(vh)
-            top.addStretch(1)
-            top.addWidget(self.vrc_pill)
-            self.card_vrc.body.insertLayout(0, top)
-        self.vrc_world = self.card_vrc.add_row("World", "-")[1]
-        self.vrc_access = self.card_vrc.add_row("Instance", "-")[1]
-        self.vrc_players = self.card_vrc.add_row("Players", "-")[1]
-        self.vrc_time = self.card_vrc.add_row("Time in instance", "-")[1]
+        if self.card_vrc.head is not None:
+            self.card_vrc.head.addWidget(self.vrc_pill)
+        self.vrc_world = self.card_vrc.add_info("World", "-", "world")
+        self.vrc_access = self.card_vrc.add_info("Instance", "-", "lock")
+        self.vrc_players = self.card_vrc.add_info("Players", "-", "people")
+        self.vrc_time = self.card_vrc.add_info("Time in instance", "-", "clock")
+        self.vrc_rows = (self.vrc_world, self.vrc_access, self.vrc_players, self.vrc_time)
+        self.vrc_idle = label("VRChat is not running. Start it here - the session shows up as soon as you are in a world.", "muted")
+        self.vrc_idle.setWordWrap(True)
+        self.card_vrc.add(self.vrc_idle)
         self.btn_launch = button("Launch VRChat", "primary", self.launch_vrchat, icon="play")
         self.btn_launch.setToolTip("Steam starts VRChat with your own launch options (Steam > VRChat > Properties).")
         self.profile_note = label("", "muted")
@@ -298,6 +308,7 @@ class StatusPage(QWidget):
         self.launch_note = label("", "muted")
         self.launch_note.setWordWrap(True)
         self.launch_note.hide()
+        self.card_vrc.body.addStretch(1)
         launch_row = QHBoxLayout()
         launch_row.addWidget(self.btn_launch)
         launch_row.addStretch(1)
@@ -310,23 +321,20 @@ class StatusPage(QWidget):
         self._launch_timer.timeout.connect(self.reset_launch)
         grid.addWidget(self.card_vrc, 1, 0)
 
-        self.card_actions = Card("Quick actions")
-        self.actions_row = QHBoxLayout()
+        self.card_actions = Card("Quick actions", icon="launch")
+        self.actions_row = QGridLayout()
         self.actions_row.setSpacing(8)
         self.card_actions.body.addLayout(self.actions_row)
-        self.actions_hint = label("Actions appear once the Neglect package is loaded.", "muted")
+        self.actions_hint = label("More actions appear once the Neglect package is loaded.", "muted")
         self.actions_hint.setWordWrap(True)
         self.card_actions.add(self.actions_hint)
         self.card_actions.body.addStretch(1)
         grid.addWidget(self.card_actions, 1, 1)
 
-        self.card_pkg = Card("Neglect package")
-        row = QHBoxLayout()
-        row.addWidget(label("State", "muted"))
-        row.addStretch(1)
+        self.card_pkg = Card("Neglect package", icon="archive")
         self.pkg_pill = Pill("-", "plain")
-        row.addWidget(self.pkg_pill)
-        self.card_pkg.body.addLayout(row)
+        if self.card_pkg.head is not None:
+            self.card_pkg.head.addWidget(self.pkg_pill)
         self.pkg_text = label("", "muted")
         self.pkg_text.setWordWrap(True)
         self.card_pkg.add(self.pkg_text)
@@ -335,20 +343,18 @@ class StatusPage(QWidget):
         self.card_pkg.add(self.rights)
         grid.addWidget(self.card_pkg, 2, 0, 1, 2)
 
-        self.card_log = Card("")
-        head = QHBoxLayout()
-        head.addWidget(label("Live log", "h2"))
-        self.live_pill = Pill("live", "danger")
-        head.addWidget(self.live_pill)
-        head.addStretch(1)
-        self.btn_clear = button("Clear", "ghost", self.clear_log)
-        head.addWidget(self.btn_clear)
-        self.card_log.body.addLayout(head)
+        self.card_log = Card("Live log", icon="log")
+        self.live_pill = Pill("live", "ok")
+        self.btn_clear = button("Clear", "ghost", self.clear_log, icon="trash")
+        if self.card_log.head is not None:
+            self.card_log.head.insertWidget(self.card_log.head.count() - 1, self.live_pill)
+            self.card_log.head.addWidget(self.btn_clear)
         self.log = QPlainTextEdit()
         self.log.setObjectName("logtail")
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(160)
         self.log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.log.setPlaceholderText("Nothing logged yet.")
         self.card_log.add(self.log)
         lay.addWidget(self.card_log, 1)
         if bus is not None:
@@ -411,7 +417,8 @@ class StatusPage(QWidget):
         entries = getattr(shell, "entries", {}) or {}
         ctx = getattr(shell, "ctx", None)
         trays = {a.key for a in getattr(ctx, "tray_actions", []) if ctx is not None and ctx.has(*a.needs)}
-        return [a for a in QUICK_ACTIONS if (a[2] == "page" and a[3] in entries) or (a[2] == "tray" and a[3] in trays)]
+        host = {"logs.folder"} if self.log_file is not None else set()
+        return [a for a in QUICK_ACTIONS if (a[2] == "page" and a[3] in entries) or (a[2] == "tray" and a[3] in trays) or (a[2] == "host" and a[3] in host)]
 
     def rebuild_actions(self) -> None:
         wanted = self.available_actions()
@@ -424,13 +431,13 @@ class StatusPage(QWidget):
                 w.hide()
                 w.deleteLater()
         self.actions = {}
-        for text, icon, kind, target in wanted:
+        for i, (text, icon, kind, target) in enumerate(wanted):
             tile = QuickAction(text, icon)
+            tile.setToolTip(QUICK_TIPS.get(target, ""))
             tile.clicked.connect(lambda _=False, k=kind, t=target: self.run_action(k, t))
-            self.actions_row.addWidget(tile)
+            self.actions_row.addWidget(tile, i // 2, i % 2)
             self.actions[target] = tile
-        self.actions_row.addStretch(1)
-        self.actions_hint.setVisible(not self.actions)
+        self.actions_hint.setVisible(not any(a[2] != "host" for a in wanted))
 
     def run_action(self, kind: str, target: str) -> None:
         shell = self.shell
@@ -438,6 +445,10 @@ class StatusPage(QWidget):
             return
         if kind == "page":
             shell.open_page(target)
+            return
+        if kind == "host":
+            if target == "logs.folder" and self.log_file is not None:
+                self.open_url(QUrl.fromLocalFile(str(Path(self.log_file).parent)).toString())
             return
         ctx = shell.ctx
         for a in ctx.tray_actions:
@@ -479,8 +490,8 @@ class StatusPage(QWidget):
 
     def refresh(self) -> None:
         s = self.state
-        self.device_id.setText(s.device_id or "-")
-        self.server.setText(s.server.replace("https://", "") or "-")
+        self.device_id.set_value(s.device_id, short_id(s.device_id) if s.device_id else "-")
+        self.server.set_value(s.server, s.server.replace("https://", "") or "-")
         self.bot_pill.set(*s.bot_pill())
         me = s.me or {}
         self.me.setText(f"{me.get('name') or '-'}" + (f" (rank {me.get('rank')})" if me.get("rank") not in (None, "", -1) else "") if s.linked else "nobody yet")
@@ -510,6 +521,9 @@ class StatusPage(QWidget):
         self.refresh_profile()
         if ses.running and self._launch_timer.isActive():
             self.reset_launch()
+        for row in self.vrc_rows:  # host 2.1.0: four rows of "-" said nothing - while VRChat is closed the card says so in one line
+            row.setVisible(bool(ses.running))
+        self.vrc_idle.setVisible(not ses.running)
         if ses.in_room():
             self.vrc_pill.set("in a world", "ok")
         elif ses.running:
@@ -556,6 +570,6 @@ def labelled(text: str, widget: QWidget) -> QWidget:
 
 
 __all__ = [
-    "ACCESS_WORDS", "LAUNCH_LABEL_KEY", "LAUNCH_PROFILE_KEY", "LAUNCH_WAIT_MS", "QUICK_ACTIONS", "VRCHAT_APP_ID", "VRCHAT_LAUNCH_URL", "HostState",
+    "ACCESS_WORDS", "LAUNCH_LABEL_KEY", "LAUNCH_PROFILE_KEY", "LAUNCH_WAIT_MS", "QUICK_ACTIONS", "QUICK_TIPS", "VRCHAT_APP_ID", "VRCHAT_LAUNCH_URL", "HostState",
     "QuickAction", "SessionInfo", "StatusPage", "labelled", "launch_profile", "launch_profile_text", "launch_url", "tail_lines",
 ]

@@ -20,6 +20,8 @@ and `.vrcntheme` files address "the hover colour" and not "that red":
   glow_strength (0..1)                    the glow around active items (sidebar pill, primary buttons)
   anim_speed (off | fast | normal | slow) how long transitions take (sidebar, folding); off = instant
   window_radius (px)                      the outer corner radius of the window (Windows 10 / Linux; Windows 11 uses the system's rounding)
+  host 2.1.0:
+  bg_motif (nebula | off)                 a motif Nebula paints itself behind the content (clouds, stars, a planet; no image file); under the wallpaper
 
 `vrcn_noir` is the default since host 1.2.0 (near-black with burgundy accents, a soft burgundy glow behind glass surfaces) with its light twin
 `vrcn_light`; `noir` is the dashboard palette (theme/tokens.py); `midnight` (Discord-like dark blue-grey, the default of host 1.1.x) with its light twin
@@ -34,7 +36,7 @@ KEYS: tuple[str, ...] = (
     "chart1", "chart2", "chart3", "chart4", "chart5", "chart6",
     "trust_visitor", "trust_new", "trust_user", "trust_known", "trust_trusted", "trust_nuisance", "trust_friend",
     "bg_image", "bg_image_opacity", "bg_image_blur", "bg_image_fit", "bg_gradient", "bg_gradient_strength", "glass_opacity",
-    "bg_gradient_color", "glass_border", "glass_highlight", "glass_blur", "glow_strength", "anim_speed", "window_radius",
+    "bg_gradient_color", "glass_border", "glass_highlight", "glass_blur", "glow_strength", "anim_speed", "window_radius", "bg_motif",
 )
 
 # VRChat's trust colours (the same in every theme; Appearance may override them)
@@ -48,7 +50,7 @@ _SHAPE = {
     "bg_image": "", "bg_image_opacity": "1", "bg_image_blur": "0", "bg_image_fit": "fill",
     "bg_gradient": "off", "bg_gradient_strength": "0.5", "glass_opacity": "1",
     "bg_gradient_color": "", "glass_border": "0.5", "glass_highlight": "0", "glass_blur": "10", "glow_strength": "0.6", "anim_speed": "normal",
-    "window_radius": "10px",
+    "window_radius": "10px", "bg_motif": "off",
 }
 _DERIVED_EMPTY = {"accent_hover": "", "accent_text": "", "ok_bg": "", "warn_bg": "", "danger_bg": "", "info_bg": ""}
 
@@ -62,7 +64,7 @@ THEMES: dict[str, dict[str, str]] = {
         **_TRUST, **_SHAPE, **{k: v for k, v in _DERIVED_EMPTY.items() if k != "accent_hover"},
         "radius_sm": "8px", "radius_md": "12px", "radius_lg": "16px", "nav_width": "220px", "right_width": "288px",
         "bg_gradient": "on", "bg_gradient_strength": "0.55", "glass_opacity": "0.62",
-        "glass_highlight": "0.5", "glass_blur": "14", "window_radius": "14px",
+        "glass_highlight": "0.5", "glass_blur": "14", "window_radius": "14px", "bg_motif": "nebula",
     },
     "vrcn_light": {
         "bg0": "#ece6e8", "bg1": "#f5f0f2", "bg2": "#faf7f8", "bg3": "#ffffff", "bg4": "#ede4e8", "line": "#ddd2d6",
@@ -73,7 +75,7 @@ THEMES: dict[str, dict[str, str]] = {
         **_TRUST, "trust_friend": "#b5a800", "trust_visitor": "#8a8f98", **_SHAPE, **_DERIVED_EMPTY,
         "radius_sm": "8px", "radius_md": "12px", "radius_lg": "16px", "nav_width": "220px", "right_width": "288px",
         "bg_gradient": "on", "bg_gradient_strength": "0.45", "glass_opacity": "0.7",
-        "glass_highlight": "0.6", "glass_blur": "14", "window_radius": "14px",
+        "glass_highlight": "0.6", "glass_blur": "14", "window_radius": "14px", "bg_motif": "nebula",
     },
     "midnight": {
         "bg0": "#1e1f22", "bg1": "#2b2d31", "bg2": "#313338", "bg3": "#383a40", "bg4": "#404249", "line": "#3f4147",

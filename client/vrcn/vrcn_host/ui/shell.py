@@ -41,6 +41,7 @@ STATUS_KEY = "status"
 SETTINGS_KEY = "settings"
 WINDOW_KEY = "host.window"  # host 1.3.4: {x, y, w, h, maximized} of the last window (MainWindow.save_window / restore_window)
 MODE_KEY = "theme.toggle"  # the footer entry that switches dark <-> light (host 1.3.0)
+RIGHT_FOLDED_DEFAULT = ("groups",)  # host 2.1.0: sections of the right column that start folded (settings host.right_folded unset)
 RIGHT_FOLDED = 40  # host 2.0.2: width of the folded right column (only its slide button)
 RIGHT_ANIM_MS = 180  # slide in / out, scaled by the theme's anim_speed (off = at once)
 
@@ -341,7 +342,9 @@ class MainWindow(FramelessWindow):
         wanted = {p.key for p in panels}
         for key, w in list(self.panels.items()):
             w.setVisible(key in wanted)
-        folded = {str(k) for k in (self.ctx.settings.get("host.right_folded", []) or []) if isinstance(k, str)}
+        stored = self.ctx.settings.get("host.right_folded", None)
+        # host 2.1.0: until the person folds / unfolds something, the long Groups list starts folded (Friends and Alerts get the room)
+        folded = set(RIGHT_FOLDED_DEFAULT) if stored is None else {str(k) for k in (stored or []) if isinstance(k, str)}
         for p in panels:
             if p.key not in self.panels:
                 try:

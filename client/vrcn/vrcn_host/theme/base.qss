@@ -17,7 +17,7 @@ QWidget#settingsView, QWidget#settingsBody, QWidget#mainView, QStackedWidget#vie
 QToolTip {
     background-color: {bg0};
     color: {text};
-    border: 1px solid {line};
+    border: 1px solid {card_line};
     border-radius: {radius_sm};
     padding: 6px 8px;
 }
@@ -46,27 +46,46 @@ QLabel[role="link"] { color: {info}; text-decoration: underline; }
 QLabel[role="accent"] { color: {accent}; font-weight: 600; }
 
 /* ---- cards */
+/* host 2.1.0: a card = a soft top light over glass, a lit accent edge (card_line follows glow_strength), the large radius */
 QFrame#card {
-    background-color: {glass_card};
-    border: 1px solid {glass_line};
-    border-radius: {radius_md};
+    background-color: {card_bg};
+    border: 1px solid {card_line};
+    border-radius: {radius_lg};
 }
-QFrame#card[tone="glass"] { background-color: {glass_card}; }
+QFrame#card[tone="glass"] { background-color: {glass_card}; border: 1px solid {glass_line}; }
 QFrame#card[tone="flat"] { background-color: transparent; border: 1px solid {line}; }
-QFrame#card[tone="accent"] { border: 1px solid {glass_line}; border-left: 3px solid {accent}; }
-QFrame#card[tone="danger"] { border: 1px solid {glass_line}; border-left: 3px solid {danger}; }
+QFrame#card[tone="accent"] { border: 1px solid {card_line_hover}; }
+QFrame#card[tone="danger"] { background-color: {danger_bg}; border: 1px solid {danger_line}; }
+QFrame#card[tone="warn"] { background-color: {warn_bg}; border: 1px solid {warn}; }
 QFrame#card QLabel { background-color: transparent; }
 QFrame#kpiTile, QFrame#toolsCard, QFrame#lookcard {
-    background-color: {glass_card};
-    border: 1px solid {glass_line};
+    background-color: {card_bg};
+    border: 1px solid {card_line};
     border-radius: {radius_md};
 }
+/* the banner (vrcn_host.ui.widgets.Banner): a tinted strip with an icon, one line and optional folded details */
+QFrame#banner { background-color: {info_bg}; border: 1px solid {info}; border-radius: {radius_md}; }
+QFrame#banner[tone="warn"] { background-color: {warn_bg}; border: 1px solid {warn}; }
+QFrame#banner[tone="danger"] { background-color: {danger_bg}; border: 1px solid {danger_line}; }
+QFrame#banner[tone="ok"] { background-color: {ok_bg}; border: 1px solid {ok}; }
+QFrame#banner QLabel { background-color: transparent; }
+QLabel#bannerTitle { font-weight: 600; color: {text}; }
+QLabel#bannerText { color: {text2}; }
+/* the empty state (vrcn_host.ui.widgets.EmptyState) and the key / value rows of info cards (InfoRow) */
+QLabel#emptyTitle { font-size: {font_size_h2}; font-weight: 600; color: {text2}; }
+QLabel#emptyText { color: {text3}; }
+QLabel#infoKey { color: {text2}; }
+QLabel#infoValue { color: {text}; }
+QLabel#infoValue[role="mono"] { font-family: {font_mono}; color: {text}; }
+QFrame#toolbar { background-color: transparent; border: none; }
+QFrame#dangerZone { background-color: transparent; border: 1px solid {danger_line}; border-radius: {radius_md}; }
+QFrame#dangerZone QLabel { background-color: transparent; }
 QFrame#divider { background-color: {line}; max-height: 1px; min-height: 1px; border: none; }
 
 /* ---- pills and badges */
 QLabel#pill {
-    border-radius: {radius_pill};
-    padding: 2px 9px;
+    border-radius: 9px;
+    padding: 2px 10px;
     font-size: {font_size_sm};
     font-weight: 600;
     background-color: {bg4};
@@ -80,7 +99,7 @@ QLabel#pill[tone="info"] { background-color: {info_bg}; color: {info}; }
 QLabel#pill[tone="accent"] { background-color: {accent}; color: {accent_text}; }
 QLabel#pill[tone="gold"] { background-color: {accent_bg}; color: {accent}; }
 QLabel#badge {
-    border-radius: {radius_pill};
+    border-radius: 8px;
     padding: 1px 6px;
     min-width: 10px;
     font-size: {font_size_xs};
@@ -97,6 +116,8 @@ QLabel#chip, QLabel#platformBadge {
 }
 
 /* ---- buttons */
+/* host 2.1.0: four roles that never look alike - neutral (glass), primary (the one filled accent button of a view), danger (an OUTLINE in the
+   danger colour; filled only as the confirm button of a dialog: tone "danger"), ghost (text only) */
 QPushButton {
     background-color: {glass_card};
     color: {text};
@@ -106,26 +127,31 @@ QPushButton {
     min-height: {control_height};
     font-weight: 500;
 }
-QPushButton:hover { background-color: {bg4}; border-color: {line}; }
+QPushButton:hover { background-color: {bg4}; border-color: {card_line_hover}; }
 QPushButton:pressed { background-color: {bg3}; }
-QPushButton:disabled { color: {text3}; background-color: {bg3}; }
+QPushButton:disabled { color: {text3}; background-color: {tile_bg}; border-color: {glass_line}; }
 QPushButton:focus { outline: none; }
-QPushButton[tone="primary"] { background-color: {accent}; color: {accent_text}; font-weight: 600; border: 1px solid {accent_hover}; }
+QPushButton[tone="primary"] { background-color: {accent_fill}; color: {accent_text}; font-weight: 600; border: 1px solid {accent_hover}; }
 QPushButton[tone="primary"]:hover { background-color: {accent_hover}; }
 QPushButton[tone="primary"]:pressed { background-color: {accent}; }
-QPushButton[tone="primary"]:disabled { background-color: {bg4}; color: {text3}; }
+QPushButton[tone="primary"]:disabled { background-color: {bg4}; color: {text3}; border-color: {glass_line}; }
 QPushButton[tone="secondary"] { background-color: {bg4}; color: {text}; }
 QPushButton[tone="danger"] { background-color: {danger}; color: {accent_text}; border: none; }
 QPushButton[tone="danger"]:hover { background-color: {danger}; color: {accent_text}; }
-QPushButton[tone="danger-soft"], QPushButton#toolsDanger { background-color: {danger_bg}; color: {danger}; border: 1px solid {danger_bg}; }
+QPushButton[tone="danger-soft"], QPushButton#toolsDanger { background-color: transparent; color: {danger}; border: 1px solid {danger_line}; }
+QPushButton[tone="danger-soft"]:hover, QPushButton#toolsDanger:hover { background-color: {danger_bg}; border-color: {danger}; }
+QPushButton[tone="danger-soft"]:disabled, QPushButton#toolsDanger:disabled { color: {text3}; border-color: {glass_line}; background-color: transparent; }
 QPushButton[tone="ok"] { background-color: {ok}; color: {accent_text}; }
 QPushButton[tone="ghost"] { background-color: transparent; color: {text2}; border: none; }
 QPushButton[tone="ghost"]:hover { color: {text}; background-color: {bg4}; }
 QPushButton[tone="link"] { background-color: transparent; color: {info}; padding: 2px 4px; min-height: 0px; border: none; }
 QPushButton[tone="link"]:hover { text-decoration: underline; }
-QPushButton#primary { background-color: {accent}; color: {accent_text}; font-weight: 600; }
+QPushButton#primary { background-color: {accent_fill}; color: {accent_text}; font-weight: 600; border: 1px solid {accent_hover}; }
 QPushButton#primary:hover { background-color: {accent_hover}; }
-QPushButton#danger { background-color: {danger_bg}; color: {danger}; }
+QPushButton#danger { background-color: transparent; color: {danger}; border: 1px solid {danger_line}; }
+QPushButton#danger:hover { background-color: {danger_bg}; }
+QPushButton#copybtn { background-color: transparent; border: none; border-radius: {radius_sm}; padding: 2px; min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px; }
+QPushButton#copybtn:hover { background-color: {bg4}; }
 QPushButton::menu-indicator { width: 0px; }
 QToolButton {
     background-color: transparent;
@@ -246,7 +272,7 @@ QPlainTextEdit, QTextEdit { min-height: 0px; padding: 8px 10px; }
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: {accent}; }
 QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QSpinBox:disabled { color: {text3}; }
 QLineEdit[tone="danger"] { border-color: {danger}; }
-QLineEdit#search { padding-left: 12px; border-radius: {radius_pill}; }
+QLineEdit#search { padding-left: 12px; border-radius: {radius_sm}; }
 QPlainTextEdit#logtail, QPlainTextEdit#toolsMono, QPlainTextEdit[role="mono"] { font-family: {font_mono}; font-size: {font_size_sm}; color: {text2}; }
 QComboBox::drop-down { border: none; width: 24px; subcontrol-origin: padding; subcontrol-position: center right; }
 QComboBox::down-arrow { width: 10px; height: 10px; }
@@ -360,21 +386,22 @@ QHeaderView::section {
 }
 QHeaderView::section:hover { color: {text}; }
 QTableCornerButton::section { background-color: transparent; border: none; border-bottom: 1px solid {line}; }
-QTabWidget::pane { border: none; border-top: 1px solid {line}; top: -1px; }
+/* host 2.1.0: ONE tab look for every QTabWidget / QTabBar - a row of tiles, the selected one filled with the accent */
+QTabWidget::pane { border: none; top: 0px; }
 QTabBar { background-color: transparent; }
 QTabBar::tab {
-    background-color: transparent;
-    color: {text3};
-    padding: 6px 14px;
-    margin: 2px 2px 6px 0px;
-    border: none;
-    border-radius: {radius_pill};
+    background-color: {tile_bg};
+    color: {text2};
+    padding: 7px 18px;
+    margin: 2px 6px 10px 0px;
+    border: 1px solid {glass_line};
+    border-radius: {radius_sm};
     min-height: 18px;
     font-weight: 600;
 }
-QTabBar::tab:selected { color: {text}; background-color: {accent_soft}; }
-QTabBar::tab:hover { color: {text}; }
-QTabBar::tab:disabled { color: {line}; }
+QTabBar::tab:selected { color: {accent_text}; background-color: {accent_fill}; border: 1px solid {accent_hover}; }
+QTabBar::tab:hover:!selected { color: {text}; border-color: {card_line_hover}; }
+QTabBar::tab:disabled { color: {text3}; }
 QTabBar::close-button { subcontrol-position: right; }
 
 /* ---- the settings dialog's left list (styled like the sidebar) */
@@ -402,12 +429,13 @@ QPushButton#settingsClose:hover { border-color: {text}; background-color: {glass
 QMenu {
     background-color: {bg0};
     color: {text};
-    border: 1px solid {line};
+    border: 1px solid {card_line};
     border-radius: {radius_sm};
     padding: 6px;
 }
 QMenu::item { padding: 6px 24px 6px 12px; border-radius: {radius_sm}; min-height: 18px; }
-QMenu::item:selected { background-color: {accent}; color: {accent_text}; }
+QMenu::item:selected { background-color: {accent_soft}; color: {text}; }
+QMenu::item[tone="danger"] { color: {danger}; }
 QMenu::item:disabled { color: {text3}; }
 QMenu::separator { height: 1px; background-color: {line}; margin: 4px 8px; }
 QMenu::icon { padding-left: 6px; }
@@ -449,18 +477,22 @@ QLabel#toasttitle { font-weight: 600; color: {text}; }
 
 /* ---- status page quick actions (host 1.3.0) */
 QToolButton#quickaction {
-    background-color: {glass_card};
+    background-color: {tile_bg};
     border: 1px solid {glass_line};
     border-radius: {radius_md};
-    padding: 10px 6px 8px 6px;
-    font-size: {font_size_sm};
-    color: {text2};
+    padding: 12px 6px 10px 6px;
+    color: {text};
+    font-weight: 500;
 }
-QToolButton#quickaction:hover { background-color: {accent_soft}; border-color: {accent}; color: {text}; }
+QToolButton#quickaction:hover { background-color: {accent_soft}; border-color: {card_line_hover}; color: {text}; }
+QToolButton#quickaction:disabled { color: {text3}; }
+QToolButton#quickaction[tone="primary"] { background-color: {accent_fill}; border: 1px solid {accent_hover}; color: {accent_text}; font-weight: 600; }
+QToolButton#quickaction[tone="primary"]:hover { background-color: {accent_hover}; }
+QToolButton#quickaction[tone="primary"]:disabled { background-color: {bg4}; border-color: {glass_line}; color: {text3}; }
 
 /* ---- misc widgets the pages use */
 QFrame#swatch { border: 1px solid {line}; border-radius: {radius_sm}; }
-QFrame#filterBar { background-color: {glass_card}; border: 1px solid {glass_line}; border-radius: {radius_md}; }
+QFrame#filterBar { background-color: {card_bg}; border: 1px solid {card_line}; border-radius: {radius_md}; }
 QWidget#vrcnMe, QWidget#userChip { background-color: {glass_card}; border: 1px solid {glass_line}; border-radius: {radius_md}; }
 QTreeWidget#sidebarTree { background-color: {glass_card}; border: 1px solid {glass_line}; border-radius: {radius_md}; padding: 4px; }
 QDialog#vrcnLogin, QDialog#actionDialog { background-color: {bg2}; }

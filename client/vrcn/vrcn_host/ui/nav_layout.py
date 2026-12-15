@@ -21,7 +21,8 @@ from typing import Any
 OTHER = "Other"
 # the default grouping of the 29 pages of package 1.1.x / 1.2.0 (inventory of ctx.visible_nav() with every right, 2026-12-01)
 DEFAULT_LAYOUT: list[dict[str, Any]] = [
-    {"name": "Social", "keys": ["feed", "friends_locations", "friend_list", "friend_log", "notifications", "search", "favorites", "moderation", "charts"]},
+    # host 2.1.0: `friends` = the package 2.3.0 page that replaced friends_locations / friend_list / friend_log (those keys stay for older packages)
+    {"name": "Social", "keys": ["feed", "friends", "friends_locations", "friend_list", "friend_log", "notifications", "search", "favorites", "moderation", "charts"]},
     {"name": "Instance", "keys": ["monitor", "player_list", "gamelog", "recorder.log"]},
     {"name": "Groups", "keys": ["groups.manager", "groups.analytics", "groups.bans", "groups.invitations", "groups.events"]},
     {"name": "Media", "keys": ["photos", "my_avatars"]},

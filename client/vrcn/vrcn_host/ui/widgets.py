@@ -8,10 +8,10 @@ AT PAINT TIME, and widgets with icons or painted colours implement `ThemeAware.o
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QFont, QGradient, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QFont, QGradient, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -100,27 +100,132 @@ class ThemeAware:
         """Re-read colours / re-tint icons. Called with the resolved token dict."""
 
 
-class Card(QFrame):
-    """A rounded card (`QFrame#card`, bg3, no border). `tone`: "" / flat (outline only) / accent / danger (coloured bar on the left). `body` is the
-    vertical layout to fill."""
+ID_PREFIXES = ("usr_", "avtr_", "wrld_", "grp_", "file_", "inst_", "not_", "fvrt_")
 
-    def __init__(self, title: str = "", parent: QWidget | None = None, tone: str = ""):
+
+def short_id(value: Any, head: int = 8, tail: int = 4) -> str:
+    """A long technical identifier shortened for display (host 2.1.0): `usr_1a2b3c4d-....-9f0e` -> `usr_1a2b3c4d…9f0e`; any other text longer
+    than head + tail + 4 keeps its first `head` and last `tail` characters. Short values and "" are returned as they are. The full value belongs
+    into the tooltip and the clipboard (`CopyButton`, the tables' context menu)."""
+    text = str(value or "")
+    prefix = next((x for x in ID_PREFIXES if text.startswith(x)), "")
+    rest = text[len(prefix):]
+    if len(rest) <= head + tail + 2:
+        return text
+    return f"{prefix}{rest[:head]}…{rest[-tail:]}"
+
+
+def copy_to_clipboard(text: str) -> bool:
+    cb = QGuiApplication.clipboard()
+    if cb is None or not text:
+        return False
+    cb.setText(text)
+    return True
+
+
+class IconLabel(QLabel, ThemeAware):
+    """A tinted theme icon as a label (card titles, info rows, banners, empty states); re-tinted on a theme change (`bind_theme`)."""
+
+    def __init__(self, icon: str, colour: str = "accent", size: int = 18, parent: QWidget | None = None, theme: Theme | None = None):
+        super().__init__(parent)
+        self._theme = theme
+        self.icon_name, self.colour, self.px = icon, colour, size
+        self.setFixedSize(size, size)
+        self.setObjectName("iconLabel")
+        self.on_theme({})
+        Theme.watch(self)
+
+    def set_icon(self, icon: str, colour: str | None = None) -> None:
+        self.icon_name = icon
+        if colour is not None:
+            self.colour = colour
+        self.on_theme({})
+
+    def on_theme(self, tokens: dict) -> None:
+        ratio = self.devicePixelRatioF() if self.px else 1.0
+        pix = self.theme.qicon(self.icon_name, self.colour).pixmap(QSize(self.px, self.px), ratio)
+        self.setPixmap(pix)
+
+
+class CopyButton(QPushButton, ThemeAware):
+    """A small copy icon (`QPushButton#copybtn`): a click puts `value()` (a string or a callable) on the clipboard and shows a tick for a moment."""
+
+    copied = Signal(str)
+
+    def __init__(self, value: str | Callable[[], str] = "", tooltip: str = "Copy", parent: QWidget | None = None, theme: Theme | None = None):
+        super().__init__(parent)
+        self._theme = theme
+        self.value = value
+        self.setObjectName("copybtn")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip(tooltip)
+        self.setIconSize(QSize(14, 14))
+        self._done = False
+        self.clicked.connect(lambda _=False: self.copy())
+        self.on_theme({})
+        Theme.watch(self)
+
+    def text_value(self) -> str:
+        v = self.value() if callable(self.value) else self.value
+        return str(v or "")
+
+    def copy(self) -> bool:
+        text = self.text_value()
+        if not copy_to_clipboard(text):
+            return False
+        self._done = True
+        self.on_theme({})
+        QTimer.singleShot(1200, self, self._reset)
+        self.copied.emit(text)
+        return True
+
+    def _reset(self) -> None:
+        self._done = False
+        self.on_theme({})
+
+    def on_theme(self, tokens: dict) -> None:
+        self.setIcon(self.theme.qicon("check" if self._done else "copy", "ok" if self._done else "text3"))
+
+
+class Card(QFrame):
+    """A rounded card (`QFrame#card`: a soft top light over glass with a lit accent edge, host 2.1.0). `tone`: "" / glass (plain edge) / flat
+    (outline only) / accent (bright edge) / danger / warn (tinted). `icon` puts a tinted icon before the title; `head` is the title row (add
+    pills / buttons to it with `head.addWidget`), `body` the vertical layout to fill."""
+
+    def __init__(self, title: str = "", parent: QWidget | None = None, tone: str = "", icon: str = ""):
         super().__init__(parent)
         self.setObjectName("card")
         if tone:
             self.setProperty("tone", tone)
         pad = Theme.current().metric("pad", 14)
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(pad + 2, pad, pad + 2, pad)
+        self.body.setContentsMargins(pad + 4, pad + 2, pad + 4, pad + 2)
         self.body.setSpacing(8)
         self.header: QLabel | None = None
+        self.icon: IconLabel | None = None
+        self.head: QHBoxLayout | None = None
         if title:
+            self.head = QHBoxLayout()
+            self.head.setSpacing(10)
+            if icon:
+                self.icon = IconLabel(icon, "accent_hover", 20, self)
+                self.head.addWidget(self.icon)
             self.header = label(title, "h2", self)
-            self.body.addWidget(self.header)
+            self.head.addWidget(self.header)
+            self.head.addStretch(1)
+            self.body.addLayout(self.head)
+            self.body.addSpacing(2)
 
     def add(self, widget: QWidget) -> QWidget:
         self.body.addWidget(widget)
         return widget
+
+    def add_info(self, name: str, value: str = "", icon: str = "", role: str = "", copy: bool = False) -> InfoRow:
+        """An `InfoRow` (icon, name ..... value [copy]) in the body; returned to update it later."""
+        row = InfoRow(name, value, icon, role, copy, self)
+        self.body.addWidget(row)
+        return row
 
     def add_row(self, name: str, value: str = "", tone: str = "") -> tuple[QLabel, QLabel]:
         """A `name ..... value` row; the value label is returned to update it later."""
@@ -133,6 +238,165 @@ class Card(QFrame):
         row.addWidget(v)
         self.body.addLayout(row)
         return k, v
+
+
+class InfoRow(QWidget):
+    """One fact of an info card (host 2.1.0): a muted icon, the name, the value on the right and - for technical values - a copy button. A value
+    set with `set_value(full, shown)` shows `shown` (e.g. `short_id(full)`), keeps `full` as the tooltip and copies `full`."""
+
+    def __init__(self, name: str, value: str = "", icon: str = "", role: str = "", copy: bool = False, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.full = ""
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 1, 0, 1)
+        lay.setSpacing(10)
+        self.icon: IconLabel | None = None
+        if icon:
+            self.icon = IconLabel(icon, "text3", 16, self)
+            lay.addWidget(self.icon)
+        self.key = QLabel(name, self)
+        self.key.setObjectName("infoKey")
+        lay.addWidget(self.key)
+        lay.addStretch(1)
+        self.value = QLabel("", self)
+        self.value.setTextFormat(Qt.TextFormat.PlainText)  # values come from outside (names, ids): never rendered as rich text
+        self.value.setObjectName("infoValue")
+        if role:
+            self.value.setProperty("role", role)
+        self.value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(self.value)
+        self.copy_btn: CopyButton | None = None
+        if copy:
+            self.copy_btn = CopyButton(lambda: self.full, f"Copy {name.lower()}", self)
+            lay.addWidget(self.copy_btn)
+        self.set_value(value)
+
+    def set_value(self, full: str, shown: str | None = None) -> None:
+        self.full = str(full or "")
+        text = self.full if shown is None else shown
+        self.value.setText(text or "-")
+        self.value.setToolTip(self.full if text != self.full else "")
+        if self.copy_btn is not None:
+            self.copy_btn.setVisible(bool(self.full) and self.full != "-")
+
+    def add_widget(self, widget: QWidget) -> QWidget:
+        """A pill / link instead of (or after) the text value."""
+        lay = self.layout()
+        if isinstance(lay, QHBoxLayout):
+            lay.insertWidget(lay.indexOf(self.value) + 1, widget)
+        return widget
+
+    # the old `add_row` callers read / write the value label directly
+    def setText(self, text: str) -> None:
+        self.set_value(text)
+
+    def text(self) -> str:
+        return self.value.text()
+
+
+class Banner(QFrame):
+    """A notice strip (`QFrame#banner`, host 2.1.0): icon, a bold one-line `title`, an optional `text`, and - for long explanations - `details`
+    folded behind "Show details" (nothing is hidden for good: the full text is one click away). tone: info / warn / danger / ok."""
+
+    ICONS: ClassVar[dict[str, str]] = {"info": "info", "warn": "alert", "danger": "alert", "ok": "check"}
+
+    def __init__(self, title: str, text: str = "", tone: str = "info", details: str = "", parent: QWidget | None = None, icon: str = ""):
+        super().__init__(parent)
+        self.setObjectName("banner")
+        self.setProperty("tone", tone)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(14, 10, 12, 10)
+        outer.setSpacing(12)
+        self.icon = IconLabel(icon or self.ICONS.get(tone, "info"), tone if tone in ("warn", "danger", "ok", "info") else "info", 20, self)
+        outer.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        outer.addLayout(col, 1)
+        self.title = QLabel(title, self)
+        self.title.setTextFormat(Qt.TextFormat.PlainText)  # banners show outside text (names, reasons): never as rich text
+        self.title.setObjectName("bannerTitle")
+        self.title.setWordWrap(True)
+        col.addWidget(self.title)
+        self.text = QLabel(text, self)
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        self.text.setObjectName("bannerText")
+        self.text.setWordWrap(True)
+        self.text.setVisible(bool(text))
+        col.addWidget(self.text)
+        self.details = QLabel(details, self)
+        self.details.setTextFormat(Qt.TextFormat.PlainText)
+        self.details.setObjectName("bannerText")
+        self.details.setWordWrap(True)
+        self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.details.hide()
+        col.addWidget(self.details)
+        self.actions = QHBoxLayout()
+        self.actions.setSpacing(6)
+        outer.addLayout(self.actions)
+        self.more = button("Show details", "ghost", self.toggle_details, self)
+        self.more.setVisible(bool(details))
+        self.actions.addWidget(self.more, 0, Qt.AlignmentFlag.AlignTop)
+
+    def set_text(self, title: str | None = None, text: str | None = None) -> None:
+        if title is not None:
+            self.title.setText(title)
+        if text is not None:
+            self.text.setText(text)
+            self.text.setVisible(bool(text))
+
+    def set_tone(self, tone: str) -> None:
+        if self.property("tone") != tone:
+            self.setProperty("tone", tone)
+            self.icon.set_icon(self.ICONS.get(tone, "info"), tone)
+            repolish(self)
+
+    def details_shown(self) -> bool:
+        return not self.details.isHidden()
+
+    def toggle_details(self) -> None:
+        show = self.details.isHidden()
+        self.details.setVisible(show)
+        self.more.setText("Hide details" if show else "Show details")
+
+
+class EmptyState(QWidget):
+    """What a view shows instead of nothing (host 2.1.0): a large muted icon, one line that says what is missing, a second that says what to do,
+    and an optional action button. Lists and tables get the same look painted by `vrcn_host.ui.list_style` (properties `vrcnEmpty*`)."""
+
+    def __init__(self, title: str, text: str = "", icon: str = "info", parent: QWidget | None = None, action: str = "",
+                 on_action: Callable[[], None] | None = None):
+        super().__init__(parent)
+        self.setObjectName("emptyState")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 24, 16, 24)
+        lay.setSpacing(6)
+        lay.addStretch(1)
+        self.icon = IconLabel(icon, "text3", 36, self)
+        lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addSpacing(6)
+        self.title = QLabel(title, self)
+        self.title.setObjectName("emptyTitle")
+        self.title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(self.title)
+        self.text = QLabel(text, self)
+        self.text.setObjectName("emptyText")
+        self.text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.text.setWordWrap(True)
+        self.text.setVisible(bool(text))
+        lay.addWidget(self.text)
+        self.button: QPushButton | None = None
+        if action:
+            self.button = button(action, "primary", on_action, self)
+            lay.addSpacing(8)
+            lay.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addStretch(1)
+
+    def set_text(self, title: str, text: str = "") -> None:
+        self.title.setText(title)
+        self.text.setText(text)
+        self.text.setVisible(bool(text))
 
 
 class Pill(QLabel):
@@ -526,25 +790,35 @@ class NavItem(QPushButton, ThemeAware):
         radius = min(10.0, float(t.metric("radius_md", 8)))
         active = self.isChecked()
         hover = self.underMouse()
-        if active:
+        if active:  # host 2.1.0: the active entry is a FILLED accent tile with a glow (before: a tinted outline)
             gs = float(t.semantic.get("glow_strength", "0.6") or 0) / 0.6
-            for i, a in ((6, 0.05 * gs), (4, 0.08 * gs), (2, 0.12 * gs)):  # the soft glow around the pill (token glow_strength)
+            for i, a in ((8, 0.05 * gs), (5, 0.09 * gs), (2, 0.16 * gs)):  # the soft glow around the tile (token glow_strength)
                 glow = QPainterPath()
                 glow.addRoundedRect(r.adjusted(-i, -i / 2, i, i / 2), radius + i, radius + i)
                 p.fillPath(glow, t.qcolor("accent", a))
             pill = QPainterPath()
             pill.addRoundedRect(r, radius, radius)
-            p.fillPath(pill, t.qcolor("accent_soft"))
-            p.setPen(QPen(t.qcolor("accent", 0.55), 1))
+            fill = QLinearGradient(r.topLeft(), r.bottomLeft())
+            fill.setColorAt(0.0, t.qcolor("accent_hover"))
+            fill.setColorAt(1.0, t.qcolor("accent"))
+            p.fillPath(pill, fill)
+            p.setPen(QPen(t.qcolor("accent_hover"), 1))
             p.drawPath(pill)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(t.qcolor("accent"))
-            p.drawRoundedRect(QRectF(r.left() + 1, r.top() + h * 0.28, 3, r.height() - h * 0.56), 1.5, 1.5)
         elif hover:
             pill = QPainterPath()
             pill.addRoundedRect(r, radius, radius)
             p.fillPath(pill, t.qcolor("glass_hover"))
-        colour = "text" if active or hover else "text2"
+            p.setPen(QPen(t.qcolor("card_line"), 1))
+            p.drawPath(pill)
+            p.setPen(Qt.PenStyle.NoPen)
+        elif self.progress < 0.5 and self.isCheckable():  # the icon rail: every page icon sits in a faint tile
+            p.setOpacity(1.0 - self.progress * 2)
+            tile = QPainterPath()
+            tile.addRoundedRect(r, radius, radius)
+            p.fillPath(tile, t.qcolor("tile_bg"))
+            p.setOpacity(1.0)
+        colour = "accent_text" if active else "text" if hover else "text2"
         if self.icon_name:
             top = (h - self.ICON) // 2
             t.qicon(self.icon_name, colour).paint(p, QRect(self.ICON_X, top, self.ICON, self.ICON))
@@ -561,7 +835,7 @@ class NavItem(QPushButton, ThemeAware):
             right = (self.badge.width() + 26) if self.badge.isVisible() else 18
             tw = max(0, w - self.TEXT_X - right)
             fm = p.fontMetrics()
-            p.setPen(QPen(t.qcolor("text" if active or hover else "text2")))
+            p.setPen(QPen(t.qcolor("accent_text" if active else "text" if hover else "text2")))
             if self.sub:
                 p.drawText(QRectF(self.TEXT_X, 0, tw, h / 2 + 1), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, tw))
                 small = QFont(f)

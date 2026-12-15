@@ -30,7 +30,7 @@ from PySide6.QtCore import (
     Qt,
     QVariantAnimation,
 )
-from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QListView, QTableView, QTreeView, QWidget
 
 from vrcn_host.theme import Theme
@@ -73,6 +73,42 @@ def wanted(view: object) -> bool:
     if win is not None and win is not view and win.inherits("QComboBoxPrivateContainer"):
         return False
     return _plain_delegate(view)
+
+
+EMPTY_ICON = 34
+EMPTY_DEFAULT = ("Nothing here yet", "", "list")
+LOADING = ("Loading…", "", "refresh")
+
+
+def set_empty(view: QAbstractItemView, title: str, text: str = "", icon: str = "") -> None:
+    """What `view` shows while it has no rows (host 2.1.0); "-" as the title = nothing."""
+    view.setProperty("vrcnEmpty", title)
+    view.setProperty("vrcnEmptyText", text)
+    if icon:
+        view.setProperty("vrcnEmptyIcon", icon)
+    vp = view.viewport()
+    if vp is not None:
+        vp.update()
+
+
+def set_loading(view: QAbstractItemView, on: bool) -> None:
+    """Show "Loading…" instead of the empty text until the rows arrive (or `set_loading(view, False)`)."""
+    view.setProperty("vrcnLoading", bool(on))
+    vp = view.viewport()
+    if vp is not None:
+        vp.update()
+
+
+def empty_text(view: QAbstractItemView) -> tuple[str, str, str]:
+    """(title, text, icon) of the view's empty state; ("", "", "") when it is switched off."""
+    if view.property("vrcnLoading"):
+        return LOADING
+    title = view.property("vrcnEmpty")
+    if title == "-":
+        return "", "", ""
+    if not title:
+        return EMPTY_DEFAULT
+    return str(title), str(view.property("vrcnEmptyText") or ""), str(view.property("vrcnEmptyIcon") or EMPTY_DEFAULT[2])
 
 
 class RowPolisher(QObject):
@@ -213,9 +249,52 @@ class RowPolisher(QObject):
         self.grow[vid] = 0.0
         anim.start()
 
+    def paint_empty(self, view: QAbstractItemView, vp: QWidget) -> bool:
+        """Host 2.1.0: a view without rows says so (before: only its header row on an empty page). The text comes from the view's properties
+        `vrcnEmpty` (title), `vrcnEmptyText` (what to do), `vrcnEmptyIcon`; `vrcnLoading` = True shows "Loading…" instead. `vrcnEmpty` = "-"
+        switches it off for one view. True when something was painted."""
+        model = view.model()
+        if model is None or model.rowCount(view.rootIndex()) > 0:
+            return False
+        title, text, icon = empty_text(view)
+        if not title:
+            return False
+        theme = Theme.current()
+        w, h = vp.width(), vp.height()
+        if w < 120 or h < 36:
+            return False
+        p = QPainter(vp)
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            tall = h >= 150
+            f = theme.font("")
+            fm_h = p.fontMetrics().height()
+            block = (EMPTY_ICON + 12 if tall else 0) + fm_h + 6 + (fm_h + 4 if text and h >= 96 else 0)
+            y = max(4, (h - block) // 2 - (h // 12 if tall else 0))
+            if tall:
+                theme.qicon(icon, "text3").paint(p, QRect((w - EMPTY_ICON) // 2, y, EMPTY_ICON, EMPTY_ICON))
+                y += EMPTY_ICON + 12
+            bold = QFont(f)
+            bold.setWeight(QFont.Weight.DemiBold)
+            bold.setPointSize(f.pointSize() + (2 if tall else 0))
+            p.setFont(bold)
+            p.setPen(QPen(theme.qcolor("text2")))
+            th = p.fontMetrics().height()
+            p.drawText(QRect(12, y, w - 24, th + 4), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, w - 24))
+            if text and h >= 96:
+                p.setFont(f)
+                p.setPen(QPen(theme.qcolor("text3")))
+                p.drawText(QRect(12, y + th + 6, w - 24, fm_h + 6), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                           p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, w - 24))
+        finally:
+            p.end()
+        return True
+
     def paint(self, view: QAbstractItemView, vp: QWidget) -> None:
         bands = self.row_bands(view)
         if not bands:
+            self.paint_empty(view, vp)
             return
         theme = Theme.current()
         p = QPainter(vp)

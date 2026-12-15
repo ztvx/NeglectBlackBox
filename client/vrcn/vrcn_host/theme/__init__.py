@@ -29,8 +29,9 @@ import logging
 import math
 import re
 import sys
+import weakref
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from vrcn_host.theme.themes import (
     ANIM_FACTOR,
@@ -49,6 +50,7 @@ log = logging.getLogger("vrcn.theme")
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 TEMPLATE = Path(__file__).resolve().parent / "base.qss"
 MODES = ("dark", "light", "system")
+MOTIFS = ("nebula", "off")  # token bg_motif (host 2.1.0)
 SETTINGS_KEYS = ("theme.mode", "theme.base", "theme.overrides", "theme.custom_qss")
 THEME_SUFFIX = ".vrcntheme"
 # Qt-only compatibility values (the old QT_EXTRA names); kept so package templates written for them still render
@@ -226,6 +228,7 @@ def _pt(value: Any, default: int = 10) -> int:
 # ---------------------------------------------------------------- the theme
 class Theme:
     _current: Theme | None = None
+    _watchers: ClassVar[weakref.WeakSet] = weakref.WeakSet()  # host 2.1.0: Theme.watch
 
     def __init__(self, template: str | None = None, assets: Path | None = None, base: str = DEFAULT_THEME, mode: str = ""):
         self.base = base if base in THEMES else DEFAULT_THEME
@@ -246,6 +249,28 @@ class Theme:
     def current(cls) -> Theme:
         """The last created / applied theme (for widgets that have no `ctx`, e.g. the status bar lamps)."""
         return cls._current if cls._current is not None else Theme()
+
+    @classmethod
+    def watch(cls, widget: Any) -> None:
+        """Host 2.1.0: re-tint `widget` on every `apply()` without a Bus (small kit widgets that hold a tinted icon and are built without a
+        `ctx`: IconLabel, CopyButton). Held weakly; the widget needs `on_theme(tokens)`."""
+        try:
+            cls._watchers.add(widget)
+        except TypeError:
+            pass
+
+    @classmethod
+    def notify_watchers(cls, tokens: dict[str, str]) -> int:
+        done = 0
+        for w in list(cls._watchers):
+            try:
+                w.on_theme(tokens)
+                done += 1
+            except RuntimeError:  # the C++ widget is gone
+                cls._watchers.discard(w)
+            except Exception:
+                log.debug("theme watcher failed", exc_info=True)
+        return done
 
     # -- resolution
     def effective_base(self) -> str:
@@ -309,6 +334,17 @@ class Theme:
         t["glow"] = with_alpha(t["accent"], (0.6 if dark else 0.4) * glow)
         t["accent_soft"] = with_alpha(t["accent"], 0.24 if dark else 0.14)
         t["bg_image_fit"] = t["bg_image_fit"] if t["bg_image_fit"] in ("fill", "fit", "tile") else "fill"
+        t["bg_motif"] = t["bg_motif"] if t.get("bg_motif") in MOTIFS else "off"
+        # host 2.1.0: cards carry a lit accent edge and a soft top light (both follow glow_strength; 0 = the plain glass edge), primary buttons a
+        # two-tone fill, danger actions an outline (so "do it" and "destroy it" never look alike)
+        edge = lighten(t["accent"], 0.22 if dark else 0.0)
+        t["card_line"] = with_alpha(edge, (0.5 if dark else 0.38) * glow) if glow > 0.05 else t["glass_line"]
+        t["card_line_hover"] = with_alpha(edge, min(1.0, (0.85 if dark else 0.7) * max(glow, 0.3)))
+        t["card_top"] = with_alpha(mix(t["bg3"], t["accent"], 0.16 * glow), min(1.0, glass + 0.14))
+        t["card_bg"] = f"linear-gradient(180deg, {t['card_top']} 0%, {t['glass_card']} 100%)"
+        t["accent_fill"] = f"linear-gradient(180deg, {t['accent_hover']} 0%, {t['accent']} 100%)"
+        t["danger_line"] = with_alpha(t["danger"], 0.55)
+        t["tile_bg"] = with_alpha(t["text"], 0.04 if dark else 0.05)
         self._semantic = t
         qt = {name: qt_value(name, value) for name, value in t.items()}
         for old, new in COMPAT.items():
@@ -511,6 +547,7 @@ class Theme:
                 app.setStyleSheet(self.qss())
             if isinstance(app, QApplication):
                 repolish_all(app)
+        Theme.notify_watchers(self.tokens)
         if bus is not None:
             try:
                 bus.theme_changed.emit(dict(self.tokens))

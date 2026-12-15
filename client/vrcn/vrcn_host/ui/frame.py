@@ -70,6 +70,77 @@ def blurred_pixmap(path: str, radius: int) -> QPixmap:
     return pix
 
 
+MOTIF_SEED = 20261215  # the nebula motif is the same picture on every start (and at every window size: positions are relative)
+# (x, y, radius, token, alpha, squash) relative to the window: the clouds of the nebula, from the upper right down to the lower left
+NEBULA_CLOUDS: tuple[tuple[float, float, float, str, float, float], ...] = (
+    (0.66, 0.16, 0.50, "bg_gradient_color", 0.40, 0.62), (0.50, 0.30, 0.36, "accent", 0.24, 0.50), (0.94, 0.40, 0.30, "info", 0.10, 0.80),
+    (0.34, 0.12, 0.30, "accent", 0.12, 0.42), (0.14, 0.86, 0.42, "bg_gradient_color", 0.24, 0.58), (0.44, 0.96, 0.30, "info", 0.07, 0.50),
+)
+NEBULA_STARS = 230
+
+
+def paint_nebula(p: QPainter, w: int, h: int, theme: Theme, strength: float = 0.5) -> None:
+    """The motif Nebula paints itself (token `bg_motif` = nebula, host 2.1.0): soft clouds in the theme's glow / accent / info colours, a field of
+    stars, the lit horizon of a planet along the bottom and a vignette. No image file and no literal colour: every colour is a theme token, so it
+    follows every preset and the light themes (where the stars are faint dark dots). Deterministic (`MOTIF_SEED`); painted once per size into the
+    root's cached background, so it costs nothing while the window is idle."""
+    import random
+
+    rnd = random.Random(MOTIF_SEED)
+    dark = theme.is_dark
+    k = max(0.15, min(1.0, strength)) * (1.0 if dark else 0.55)
+    big = float(max(w, h))
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    for x, y, radius, token, alpha, squash in NEBULA_CLOUDS:  # squashed radial gradients = elongated clouds
+        p.save()
+        p.translate(x * w, y * h)
+        p.rotate(-18)
+        p.scale(1.0, squash)
+        g = QRadialGradient(QPointF(0, 0), radius * big)
+        g.setColorAt(0.0, theme.qcolor(token, alpha * k))
+        g.setColorAt(0.45, theme.qcolor(token, alpha * k * 0.42))
+        g.setColorAt(1.0, theme.qcolor(token, 0.0))
+        p.setBrush(g)
+        p.drawEllipse(QPointF(0, 0), radius * big, radius * big)
+        p.restore()
+    for _ in range(NEBULA_STARS):  # more stars towards the top, a few bright ones with a halo
+        sx, sy = rnd.random() * w, (rnd.random() ** 1.6) * h
+        size = 0.5 + rnd.random() ** 3 * 1.4
+        a = (0.10 + rnd.random() * 0.42) * (1.0 if dark else 0.45)
+        if size > 1.5:
+            p.setBrush(theme.qcolor("text", a * 0.16))
+            p.drawEllipse(QPointF(sx, sy), size * 3.2, size * 3.2)
+        p.setBrush(theme.qcolor("text", a))
+        p.drawEllipse(QPointF(sx, sy), size, size)
+    # the planet: only its horizon, a wide faint arc along the bottom (host 2.1.0: a whole disc in the upper right sat behind the header buttons)
+    r = max(w, h) * 0.95
+    cx, cy = w * 0.40, h + r * 0.90
+    halo = QRadialGradient(QPointF(cx, cy), r * 1.10)
+    halo.setColorAt(0.0, theme.qcolor("bg_gradient_color", 0.0))
+    halo.setColorAt(0.90, theme.qcolor("bg_gradient_color", 0.0))
+    halo.setColorAt(0.915, theme.qcolor("bg_gradient_color", 0.30 * k))
+    halo.setColorAt(1.0, theme.qcolor("bg_gradient_color", 0.0))
+    p.setBrush(halo)
+    p.drawEllipse(QPointF(cx, cy), r * 1.10, r * 1.10)
+    disc = QRadialGradient(QPointF(cx, cy), r)
+    disc.setColorAt(0.0, theme.qcolor("bg0", 0.85 if dark else 0.0))
+    disc.setColorAt(0.93, theme.qcolor("bg0", 0.85 if dark else 0.0))
+    disc.setColorAt(1.0, theme.qcolor("accent", 0.22 if dark else 0.12))
+    p.setBrush(disc)
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(theme.qcolor("accent_hover", 0.45 if dark else 0.25), 1.2))
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    p.setPen(Qt.PenStyle.NoPen)
+    edge = QRadialGradient(QPointF(w / 2, h / 2), big * 0.78)  # vignette: the corners fall back to the app background
+    edge.setColorAt(0.0, theme.qcolor("bg0", 0.0))
+    edge.setColorAt(0.62, theme.qcolor("bg0", 0.0))
+    edge.setColorAt(1.0, theme.qcolor("bg0", 0.62 if dark else 0.0))
+    p.fillRect(QRectF(0, 0, w, h), edge)
+    p.restore()
+
+
 class RootWidget(QWidget):
     """`QWidget#root`: bg2, the theme gradient, the wallpaper (if any) with opacity - composed once into `_bg` (per size + theme), then the rest of
     the UI above it. `backdrop()` is the blurred copy glass surfaces paint (see `paint_glass`)."""
@@ -84,6 +155,7 @@ class RootWidget(QWidget):
         self.fit = "fill"
         self.gradient = False
         self.strength = 0.5
+        self.motif = "off"
         self._bg: QPixmap | None = None
         self._backdrop: QPixmap | None = None
 
@@ -108,6 +180,7 @@ class RootWidget(QWidget):
             self.strength = max(0.0, min(1.0, float(tokens.get("bg_gradient_strength", 0.5) or 0)))
         except (TypeError, ValueError):
             self.strength = 0.5
+        self.motif = str(tokens.get("bg_motif") or "off")
         self.wallpaper = blurred_pixmap(path, blur) if path and Path(path).is_file() else None
         if self.wallpaper is not None and self.wallpaper.isNull():
             self.wallpaper = None
@@ -145,6 +218,8 @@ class RootWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if self.gradient and self.strength > 0:
             self._paint_gradient(p, w, h)
+        if self.motif == "nebula":
+            paint_nebula(p, w, h, t, self.strength if self.gradient else 0.5)
         if self.wallpaper is not None:
             self._paint_wallpaper(p, QRect(0, 0, w, h))
         p.end()
