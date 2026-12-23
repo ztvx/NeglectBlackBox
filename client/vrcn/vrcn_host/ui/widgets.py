@@ -7,6 +7,7 @@ AT PAINT TIME, and widgets with icons or painted colours implement `ThemeAware.o
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -42,9 +43,20 @@ def repolish(widget: QWidget) -> None:
     widget.update()
 
 
+def plain(w: QLabel) -> QLabel:
+    """Host 2.1.1: show the text as it was written. A QLabel guesses by itself whether a text is HTML, and names, bios and messages come from outside."""
+    w.setTextFormat(Qt.TextFormat.PlainText)
+    return w
+
+
+def plain_tip(text: str) -> str:
+    """The same for a tooltip, which has no text format: a text with a "<" (or "&lt;", which counts too) is escaped."""
+    return text if "<" not in text and "&lt;" not in text else "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
+
+
 def label(text: str = "", role: str = "", parent: QWidget | None = None) -> QLabel:
-    """A QLabel with a text role base.qss styles: h1 / h2 / section / muted / small / mono / danger / ok / warn / info / link / accent."""
-    w = QLabel(text, parent)
+    """A QLabel (plain text) with a text role base.qss styles: h1 / h2 / section / muted / small / mono / danger / ok / warn / info / link / accent."""
+    w = plain(QLabel(text, parent))
     if role:
         w.setProperty("role", role)
     w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -276,7 +288,7 @@ class InfoRow(QWidget):
         self.full = str(full or "")
         text = self.full if shown is None else shown
         self.value.setText(text or "-")
-        self.value.setToolTip(self.full if text != self.full else "")
+        self.value.setToolTip(plain_tip(self.full) if text != self.full else "")
         if self.copy_btn is not None:
             self.copy_btn.setVisible(bool(self.full) and self.full != "-")
 
@@ -376,11 +388,11 @@ class EmptyState(QWidget):
         self.icon = IconLabel(icon, "text3", 36, self)
         lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addSpacing(6)
-        self.title = QLabel(title, self)
+        self.title = plain(QLabel(title, self))
         self.title.setObjectName("emptyTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.title)
-        self.text = QLabel(text, self)
+        self.text = plain(QLabel(text, self))
         self.text.setObjectName("emptyText")
         self.text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.text.setWordWrap(True)
@@ -404,6 +416,7 @@ class Pill(QLabel):
 
     def __init__(self, text: str = "", tone: str = "plain", parent: QWidget | None = None):
         super().__init__(text, parent)
+        plain(self)
         self.setObjectName("pill")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -427,6 +440,7 @@ class Badge(QLabel):
 
     def __init__(self, text: str = "", parent: QWidget | None = None):
         super().__init__(text, parent)
+        plain(self)
         self.setObjectName("badge")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -595,9 +609,9 @@ class AccountChip(QFrame, ThemeAware):
         col = QVBoxLayout()
         col.setSpacing(0)
         col.setContentsMargins(0, 0, 0, 0)
-        self.name = QLabel("Not logged in", self)
+        self.name = plain(QLabel("Not logged in", self))
         self.name.setObjectName("accountname")
-        self.status = QLabel("VRChat account", self)
+        self.status = plain(QLabel("VRChat account", self))
         self.status.setObjectName("accountstatus")
         col.addWidget(self.name)
         col.addWidget(self.status)
@@ -666,6 +680,7 @@ class SectionHeader(QLabel):
 
     def __init__(self, text: str, parent: QWidget | None = None):
         super().__init__(text.upper(), parent)
+        plain(self)
         self.setProperty("role", "section")
 
 
@@ -928,9 +943,9 @@ class ProfileHead(QFrame, ThemeAware):
         lay.addWidget(self.avatar)
         col = QVBoxLayout()
         col.setSpacing(0)
-        self.name = QLabel("Not logged in", self)
+        self.name = plain(QLabel("Not logged in", self))
         self.name.setObjectName("profilename")
-        self.status = QLabel("Click to log in", self)
+        self.status = plain(QLabel("Click to log in", self))
         self.status.setObjectName("profilestatus")
         col.addStretch(1)
         col.addWidget(self.name)
@@ -1340,11 +1355,11 @@ class Toast(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(2)
-        t = QLabel(title, self)
+        t = plain(QLabel(title, self))
         t.setObjectName("toasttitle")
         lay.addWidget(t)
         if text:
-            body = QLabel(text, self)
+            body = plain(QLabel(text, self))
             body.setWordWrap(True)
             lay.addWidget(body)
         self.setMinimumWidth(260)

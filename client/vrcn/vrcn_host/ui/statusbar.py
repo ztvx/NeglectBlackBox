@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from vrcn_host.contracts import Bus
 from vrcn_host.theme import Theme
 from vrcn_host.ui.frame import GlassFrame
-from vrcn_host.ui.widgets import Lamp
+from vrcn_host.ui.widgets import Lamp, plain, plain_tip
 
 LAMPS: tuple[tuple[str, str], ...] = (("vrchat", "VRChat"), ("api", "API"), ("ws", "Socket"), ("bot", "Bot"), ("recorder", "Recorder"))
 STATES: dict[str, dict[str, str]] = {
@@ -49,7 +49,7 @@ class StatusBar(GlassFrame):
             self.lamps[key] = lamp
             self.labels[key] = lab
         lay.addStretch(1)
-        self.message = QLabel("", self)
+        self.message = plain(QLabel("", self))
         self.message.setObjectName("statustext")
         lay.addWidget(self.message)
         if bus is not None:
@@ -67,8 +67,9 @@ class StatusBar(GlassFrame):
         lamp.set_state(lamp_state(name, value))
         text = dict(LAMPS)[name]
         self.texts[name] = ("running" if value else "not running") if name == "vrchat" else str(value)
-        lamp.setToolTip(f"{text}: {self.texts[name]}")
-        self.labels[name].setToolTip(f"{text}: {self.texts[name]}")
+        tip = plain_tip(f"{text}: {self.texts[name]}")
+        lamp.setToolTip(tip)
+        self.labels[name].setToolTip(tip)
 
     def say(self, text: str) -> None:
         self.message.setText(text)

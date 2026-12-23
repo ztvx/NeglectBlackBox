@@ -6,6 +6,6 @@ CONTRACTS_VERSION the plugin contract in `vrcn_host.contracts` (frozen after ste
 PKG_PUBKEY        the Ed25519 verify key (base64) of the package signing key `VRCN_PKG_SIGNING_KEY`; `package.verify()` checks `manifest.sig` with it.
                   The release verify key goes here before the first host release; an empty value means "no package is ever accepted" (stage 1 only)."""
 
-HOST_VERSION = "2.1.0"  # 2.1.0: redesign - one design system (cards, banners, empty states, short ids), nebula motif, new Status quick actions
+HOST_VERSION = "2.1.1"  # 2.1.1: pop-ups, labels and tooltips show every text as it was written; 2.1.0: redesign - one design system (cards, banners, empty states, short ids), nebula motif, new Status quick actions
 CONTRACTS_VERSION = 1
 PKG_PUBKEY = "jEz9J0UvkRjiyXa8xgcfPsQvIkl7Xm/3mw30mpJ+s9Y="  # base64 Ed25519 verify key of the package signing key - the release verify key goes here (never the seed)
