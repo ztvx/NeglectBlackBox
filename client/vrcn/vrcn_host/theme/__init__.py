@@ -18,6 +18,7 @@ with QPainter connect `Bus.theme_changed` (mixin `vrcn_host.ui.widgets.ThemeAwar
   apply(app, bus) palette + stylesheet + repolish of every top-level widget + `bus.theme_changed.emit(tokens)`
   icon(name)      the SVG path (""), icon(name, colour) / qicon(name) a QIcon tinted with a token (cached)
   export() / import_(), available_themes(), themes_dir(paths)   `.vrcntheme` JSON: {"name", "author", "base", "overrides", "custom_qss"}
+                  A file is checked first (`checked`, shared.py, host 2.1.2): one picture (the wallpaper, on this PC), no broken values
 
 Placeholders: `{name}` is replaced when `name` is a token; every other brace stays, and `{{` / `}}` collapse to one brace, so a template written for
 `str.format` renders the same way."""
@@ -33,6 +34,7 @@ import weakref
 from pathlib import Path
 from typing import Any, ClassVar
 
+from vrcn_host.theme.shared import qss_problem, value_problem
 from vrcn_host.theme.themes import (
     ANIM_FACTOR,
     DARK_TWIN,
@@ -209,15 +211,15 @@ def system_is_light() -> bool:
 
 def _px(value: Any, default: int = 0) -> int:
     try:
-        return round(float(str(value).strip().rstrip("px").rstrip("pt")))
-    except ValueError:
+        return max(-1000, min(1000, round(float(str(value).strip().rstrip("px").rstrip("pt")))))
+    except (ValueError, OverflowError):
         return default
 
 
 def _clamp(value: Any, lo: float, hi: float, default: float) -> float:
     try:
         return max(lo, min(hi, float(str(value).strip() or default)))
-    except ValueError:
+    except (ValueError, OverflowError):
         return default
 
 
@@ -298,7 +300,7 @@ class Theme:
         t["pressed"] = lighten(t["bg4"], 0.06) if dark else darken(t["bg4"], 0.06)
         t["scroll"] = with_alpha(t["text3"], 0.35)
         t["is_dark"] = "1" if dark else "0"
-        size = _pt(t["font_size"], 10)
+        size = max(5, min(40, _pt(t["font_size"], 10)))
         t["font_size"] = f"{size}pt"
         t["font_size_sm"] = f"{max(7, size - 2)}pt"
         t["font_size_xs"] = f"{max(6, size - 3)}pt"
@@ -312,6 +314,8 @@ class Theme:
         t["pad_sm"] = f"{max(4, DENSITY[t['density']]['pad'] - 6)}px"
         for k in ("nav_width", "right_width", "radius_sm", "radius_md", "radius_lg", "radius_pill", "bg_image_blur"):
             t[k] = f"{_px(t[k])}px"
+        for k in ("nav_width", "right_width"):  # never so wide that the Appearance page cannot be reached any more
+            t[k] = f"{max(0, min(600, _px(t[k])))}px"
         t["bg_image_opacity"] = str(_clamp(t["bg_image_opacity"], 0.0, 1.0, 1.0))
         t["bg_gradient"] = "on" if str(t["bg_gradient"]).lower() in ("on", "1", "true", "yes") else "off"
         t["bg_gradient_strength"] = str(_clamp(t["bg_gradient_strength"], 0.0, 1.0, 0.5))
@@ -486,7 +490,7 @@ class Theme:
                 renderer = QSvgRenderer(QByteArray(data))
                 folder = Path(tempfile.gettempdir()) / "vrcn-theme"
                 folder.mkdir(parents=True, exist_ok=True)
-                stem = "check-" + colour.lstrip("#").replace("(", "").replace(")", "").replace(",", "-").replace(" ", "")
+                stem = "check-" + re.sub(r"[^0-9a-zA-Z]+", "-", colour).strip("-")[:60]
                 for suffix, size in (("", 14), ("@2x", 28)):
                     img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
                     img.fill(0)
@@ -507,11 +511,15 @@ class Theme:
 
     def qss(self, extra: str = "") -> str:
         parts = [self.render(self._template), *(self.render(t) for t in self._extra)]
-        if self.custom_qss:
+        if self.custom_qss and (qss_problem(self.custom_qss) or not self._built_problem(self.custom_qss)):  # typed in as it is = the user's own choice
             parts.append(self.render(self.custom_qss))
         if extra:
             parts.append(self.render(extra))
         return "\n".join(p for p in parts if p)
+
+    def _built_problem(self, qss: str) -> str:
+        """`qss_problem` of the custom QSS as Qt gets it. The placeholders count: `u{shadow}(...)` is harmless until a (second) theme file sets `shadow` to "rl"."""
+        return qss_problem(render(qss, {**self.tokens, "icon_check": "none"}))
 
     def palette(self):
         """A QPalette in the theme's colours for everything the stylesheet does not reach."""
@@ -573,7 +581,12 @@ class Theme:
             if self.base == "midnight" and not self.overrides and not self.custom_qss:
                 self.base = DEFAULT_THEME
             settings.set("theme.rev", THEME_REV)
-        self.resolve()
+        try:
+            self.resolve()
+        except (ValueError, OverflowError):  # a broken value must never keep Nebula from starting
+            log.warning("theme overrides dropped: a value is broken", exc_info=True)
+            self.overrides = {}
+            self.resolve()
         return self
 
     def save(self, settings) -> None:
@@ -593,24 +606,50 @@ class Theme:
         path.write_text(json.dumps(self.export(name, author), indent=2, ensure_ascii=False), "utf-8")
         return path
 
-    def import_(self, doc: dict[str, Any] | str | Path, keep_overrides: bool = False) -> dict[str, str]:
-        """Take over base, overrides and custom QSS from a `.vrcntheme` dict or file. `keep_overrides` merges the file over the user's overrides."""
-        if not isinstance(doc, dict):
-            doc = json.loads(Path(doc).read_text("utf-8"))
+    @staticmethod
+    def read_file(path: Path) -> Any:
+        try:
+            return json.loads(Path(path).read_text("utf-8"))
+        except RecursionError as e:  # a file made of brackets
+            raise ValueError("not a .vrcntheme document") from e
+
+    @staticmethod
+    def checked(doc: Any) -> tuple[str, dict[str, str], str]:
+        """(base, overrides, custom QSS) of a `.vrcntheme` document; ValueError with a readable reason when it is none or may not be used (shared.py)."""
         if not isinstance(doc, dict) or doc.get("format", "vrcntheme") != "vrcntheme":
             raise ValueError("not a .vrcntheme document")
         base = str(doc.get("base") or DEFAULT_THEME)
         if base not in THEMES:
             raise ValueError(f"unknown base theme {base!r}")
-        if self.mode != "system":
-            self.mode = "dark" if luminance(THEMES[base]["bg2"]) < 0.4 else "light"
         overrides = doc.get("overrides") or {}
         if not isinstance(overrides, dict):
             raise ValueError("overrides must be an object")
         clean = {str(k): str(v) for k, v in overrides.items() if str(k) in KEYS and v not in (None, "")}
+        qss = str(doc.get("custom_qss") or "")
+        problem = next((p for k, v in clean.items() if (p := value_problem(k, v))), "")
+        if not problem:
+            t = Theme(base=base)
+            t.overrides = dict(clean)
+            try:
+                t.resolve()
+                "".join([*clean.values(), qss]).encode("utf-8")  # half a character (\\ud800) could never be saved
+            except (ValueError, OverflowError) as e:
+                raise ValueError("a value in this theme is broken") from e
+            problem = qss_problem(qss) or t._built_problem(qss)
+        if problem:
+            raise ValueError(f"this theme is not safe to use: {problem}")
+        return base, clean, qss
+
+    def import_(self, doc: dict[str, Any] | str | Path, keep_overrides: bool = False) -> dict[str, str]:
+        """Take over base, overrides and custom QSS from a `.vrcntheme` dict or file. `keep_overrides` merges the file over the user's overrides."""
+        if not isinstance(doc, dict):
+            doc = self.read_file(Path(doc))
+        base, clean, qss = self.checked(doc)
+        if self.mode != "system":
+            self.mode = "dark" if luminance(THEMES[base]["bg2"]) < 0.4 else "light"
         self.base = base
         self.overrides = {**self.overrides, **clean} if keep_overrides else clean
-        self.custom_qss = str(doc.get("custom_qss") or "")
+        self.custom_qss = qss
         self.resolve()
         return dict(self.tokens)
 
@@ -630,9 +669,10 @@ class Theme:
                 continue
             for f in sorted(folder.glob(f"*{THEME_SUFFIX}")):
                 try:
-                    doc = json.loads(f.read_text("utf-8"))
+                    doc = self.read_file(f)
                     if not isinstance(doc, dict) or str(doc.get("base")) not in THEMES:
                         raise ValueError("bad base")
+                    self.checked(doc)
                 except (OSError, ValueError) as e:
                     log.warning("theme file %s skipped: %s", f, e)
                     continue
